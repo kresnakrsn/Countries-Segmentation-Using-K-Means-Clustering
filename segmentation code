@@ -1,0 +1,409 @@
+import pandas as pd
+import requests
+from io import StringIO
+from sklearn.preprocessing import StandardScaler
+from sklearn.cluster import KMeans
+import matplotlib.pyplot as plt
+import seaborn as sns
+import numpy as np
+
+# GDP per capita (nominal)
+url_gdp = "https://en.wikipedia.org/wiki/List_of_countries_by_GDP_(nominal)_per_capita"
+
+headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+}
+
+try:
+    response = requests.get(url_gdp, headers=headers)
+    response.raise_for_status()
+
+
+    tables = pd.read_html(StringIO(response.text), flavor='bs4')
+    print(f" Number of tables found: {len(tables)}")
+
+    gdp_table = next(t for t in tables if any("Country" in str(c) for c in t.columns))
+
+    gdp_table.columns = [str(c).strip() for c in gdp_table.columns]
+    print("Detected columns:", gdp_table.columns.tolist())
+
+    # Columns identify
+    country_col = next(c for c in gdp_table.columns if "Country" in c or "Territory" in c)
+
+    #We use the World Bank column(2022-24)
+    gdp_col = next(
+        (c for c in gdp_table.columns if "World Bank" in c and ("2022" in c or "2023" in c or "2024" in c)),
+        None
+    )
+
+    if gdp_col is None:
+        raise ValueError("Could not find 'World Bank (2022–24)' column in the GDP table.")
+
+    print(f" Using GDP column: '{gdp_col}'")
+
+    gdp = gdp_table[[country_col, gdp_col]].copy()
+    gdp.columns = ["Country", "GDP_per_capita_WB"]
+
+    # Cleaning
+    gdp["GDP_per_capita_WB"] = (
+        gdp["GDP_per_capita_WB"]
+        .astype(str)
+        .str.replace(",", "", regex=True)
+        .str.replace(r"\[.*?\]", "", regex=True)
+        .str.extract(r"(\d+\.?\d*)")[0]
+        .astype(float)
+    )
+
+    # Display results
+    print("\n Cleaned World Bank GDP per capita data (2022–24):")
+    print(gdp.head())
+
+except requests.exceptions.RequestException as e:
+    print(f" Error fetching the URL: {e}")
+except StopIteration:
+    print(" Could not find a table containing 'Country' column.")
+except Exception as e:
+    print(f" An unexpected error occurred: {e}")
+
+
+#population density
+url_density = "https://en.wikipedia.org/wiki/List_of_countries_and_dependencies_by_population_density"
+
+headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+}
+
+try:
+
+    response = requests.get(url_density, headers=headers)
+    response.raise_for_status()
+
+
+    tables = pd.read_html(StringIO(response.text), flavor='bs4')
+
+    # Find the table that contains "Density"
+    density_table = next(
+        t for t in tables if any("Density" in str(c) for c in t.columns)
+    )
+
+
+    density_table.columns = [str(c).strip() for c in density_table.columns]
+
+    print("Detected columns:", density_table.columns.tolist())
+
+    country_col = next(c for c in density_table.columns if "Location" in c or "Country" in c)
+    density_col = next(c for c in density_table.columns if "Density" in c)
+
+    # We use Density column
+    density = density_table[[country_col, density_col]].copy()
+    density.columns = ['Country', 'Density']
+
+    #cleaning
+    density['Density'] = (
+        density['Density']
+        .astype(str)
+        .str.replace(',', '', regex=True)
+        .str.extract(r'(\d+\.?\d*)')[0]
+        .astype(float)
+    )
+
+    print(density.head())
+
+except requests.exceptions.RequestException as e:
+    print(f"Error fetching the URL: {e}")
+except Exception as e:
+    print(f"An unexpected error occurred: {e}")
+
+
+#Urbanization
+url_urbanization = "https://en.wikipedia.org/wiki/List_of_countries_by_urbanization"
+
+headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+                  'AppleWebKit/537.36 (KHTML, like Gecko) '
+                  'Chrome/91.0.4472.124 Safari/537.36'
+}
+
+try:
+
+    response = requests.get(url_urbanization, headers=headers)
+    response.raise_for_status()
+
+    tables = pd.read_html(StringIO(response.text), flavor='bs4')
+
+    # Find the table that contain urban population data
+    urban_table = next(
+        t for t in tables if any("Urban population" in str(c) or "% of total population" in str(c) for c in t.columns)
+    )
+
+
+    urban_table.columns = [str(c).strip() for c in urban_table.columns]
+    print("Detected columns:", urban_table.columns.tolist())
+
+    country_col = next(c for c in urban_table.columns if "Country" in c or "Location" in c)
+    base_col = next(c for c in urban_table.columns if "Urban population" in c or "% of total population" in c)
+
+    # Get index of the matched column, then move one step right if possible
+    cols = list(urban_table.columns)
+    base_index = cols.index(base_col)
+    percent_col = cols[base_index + 1] if base_index + 1 < len(cols) else base_col
+
+    print(f"Using '{percent_col}' as the % urbanization column")
+
+    # We use urban population percent
+    urbanization = urban_table[[country_col, percent_col]].copy()
+    urbanization.columns = ['Country', 'Urban_Population_Percent']
+
+    # Cleaning
+    urbanization['Urban_Population_Percent'] = (
+        urbanization['Urban_Population_Percent']
+        .astype(str)
+        .str.replace('%', '', regex=True)
+        .str.replace(',', '', regex=True)
+        .str.extract(r'(\d+\.?\d*)')[0]
+        .astype(float)
+    )
+
+    print(urbanization.head())
+
+except requests.exceptions.RequestException as e:
+    print(f"Error fetching the URL: {e}")
+except Exception as e:
+    print(f"An unexpected error occurred: {e}")
+
+
+%pip install unidecode
+
+import unidecode
+
+# standardize country names
+def clean_country_name(name):
+    if pd.isna(name):
+        return None
+    name = str(name).strip()
+    name = unidecode.unidecode(name)  # remove accents like Côte → Cote
+    name = name.replace("–", "-")     # normalize dashes
+    name = name.replace("&", "and")
+    name = name.replace("’", "'")
+    name = name.replace("Republic of ", "")
+    name = name.replace("State of ", "")
+    name = name.replace("Democratic ", "")
+    name = name.replace("People's ", "")
+    name = name.replace("Kingdom of ", "")
+    name = name.replace("Federation of ", "")
+    name = name.replace("Commonwealth of ", "")
+    name = name.replace("Islamic ", "")
+    name = name.replace("the ", "")
+    name = name.replace(",", "")
+    name = name.strip().lower()
+
+    # Handle common variants
+    corrections = {
+        "united states": "united states of america",
+        "usa": "united states of america",
+        "uk": "united kingdom",
+        "russia": "russian federation",
+        "south korea": "korea, south",
+        "north korea": "korea, north",
+        "ivory coast": "cote d'ivoire",
+        "vatican city": "holy see",
+        "congo": "congo (brazzaville)",
+        "dr congo": "congo (kinshasa)",
+        "czech republic": "czechia",
+        "eswatini (swaziland)": "eswatini",
+    }
+
+    return corrections.get(name, name)
+
+for df in [gdp, density, urbanization]:
+    df['Country_clean'] = df['Country'].apply(clean_country_name)
+
+combined = (
+    gdp[['Country_clean', 'GDP_per_capita_WB']]
+    .merge(density[['Country_clean', 'Density']], on='Country_clean', how='outer')
+    .merge(urbanization[['Country_clean', 'Urban_Population_Percent']], on='Country_clean', how='outer')
+)
+
+combined['Country'] = gdp.set_index('Country_clean').reindex(combined['Country_clean'])['Country'].values
+
+combined = combined[['Country', 'GDP_per_capita_WB', 'Density', 'Urban_Population_Percent']]
+
+combined = combined.sort_values(by='Country').reset_index(drop=True)
+
+print("\n Combined dataset (Cleaned + Merged):")
+print(combined.head(19))
+
+print("\n Missing values summary:")
+print(combined.isna().sum())
+
+num_rows = len(combined)
+print(f"Number of rows: {num_rows}")
+
+
+# Drop rows with NaN in any of the three columns
+combined_clean = combined.dropna(subset=['GDP_per_capita_WB', 'Density', 'Urban_Population_Percent'])
+
+combined_clean = combined_clean.reset_index(drop=True)
+
+print(f"Number of rows after dropping NaNs: {combined_clean.shape[0]}")
+print(combined_clean.head())
+
+
+# --- BASIC OVERVIEW ---
+print("=== Basic Info ===")
+print(combined_clean.info())
+print("\n=== Descriptive Statistics ===")
+print(combined_clean.describe())
+
+# --- CREATE LOG TRANSFORMED VARIABLES ---
+combined_clean['log_GDP'] = np.log1p(combined_clean['GDP_per_capita_WB'])
+combined_clean['log_Density'] = np.log1p(combined_clean['Density'])
+
+# --- EDA FOR EACH VARIABLE ---
+
+## 1. GDP per Capita
+plt.figure(figsize=(8,4))
+sns.histplot(combined_clean['GDP_per_capita_WB'], kde=True, bins=30)
+plt.title('Distribution of GDP per Capita')
+plt.xlabel('GDP per Capita (USD)')
+plt.ylabel('Count')
+plt.show()
+
+plt.figure(figsize=(8,4))
+sns.histplot(combined_clean['log_GDP'], kde=True, bins=30, color='purple')
+plt.title('Distribution of Log(GDP per Capita)')
+plt.xlabel('log(GDP per Capita)')
+plt.ylabel('Count')
+plt.show()
+
+plt.figure(figsize=(6,4))
+sns.boxplot(x=combined_clean['GDP_per_capita_WB'])
+plt.title('Boxplot of GDP per Capita')
+plt.show()
+
+## 2. Population Density
+plt.figure(figsize=(8,4))
+sns.histplot(combined_clean['Density'], kde=True, bins=30, color='orange')
+plt.title('Distribution of Population Density')
+plt.xlabel('People per km²')
+plt.ylabel('Count')
+plt.show()
+
+plt.figure(figsize=(8,4))
+sns.histplot(combined_clean['log_Density'], kde=True, bins=30, color='red')
+plt.title('Distribution of Log(Population Density)')
+plt.xlabel('log(Density)')
+plt.ylabel('Count')
+plt.show()
+
+plt.figure(figsize=(6,4))
+sns.boxplot(x=combined_clean['Density'], color='orange')
+plt.title('Boxplot of Population Density')
+plt.show()
+
+## 3. Urbanization Rate
+plt.figure(figsize=(8,4))
+sns.histplot(combined_clean['Urban_Population_Percent'], kde=True, bins=30, color='green')
+plt.title('Distribution of Urbanization Rate')
+plt.xlabel('Urban Population (%)')
+plt.ylabel('Count')
+plt.show()
+
+plt.figure(figsize=(6,4))
+sns.boxplot(x=combined_clean['Urban_Population_Percent'], color='green')
+plt.title('Boxplot of Urbanization Rate')
+plt.show()
+
+# --- RELATIONSHIPS BETWEEN VARIABLES ---
+
+## Pairplot (Log-transformed GDP and Density for clearer visualization)
+sns.pairplot(combined_clean[['log_GDP', 'log_Density', 'Urban_Population_Percent']], diag_kind='kde')
+plt.suptitle('Pairplot: Relationship Between Variables (Log-Scaled)', y=1.02)
+plt.show()
+
+## Correlation Matrix
+plt.figure(figsize=(6,4))
+sns.heatmap(combined_clean[['GDP_per_capita_WB', 'Density', 'Urban_Population_Percent']].corr(),
+            annot=True, cmap='coolwarm', fmt='.2f')
+plt.title('Correlation Matrix (Original Values)')
+plt.show()
+
+plt.figure(figsize=(6,4))
+sns.heatmap(combined_clean[['log_GDP', 'log_Density', 'Urban_Population_Percent']].corr(),
+            annot=True, cmap='YlGnBu', fmt='.2f')
+plt.title('Correlation Matrix (Log-Transformed)')
+plt.show()
+
+# Keep only numeric columns for clustering
+X = combined_clean[['GDP_per_capita_WB', 'Density', 'Urban_Population_Percent']]
+
+# Standardize
+scaler = StandardScaler()
+X_scaled = scaler.fit_transform(X)
+
+inertia = []
+K = range(2, 10)
+
+for k in K:
+    model = KMeans(n_clusters=k, random_state=42)
+    model.fit(X_scaled)
+    inertia.append(model.inertia_)
+
+# Plot elbow
+plt.figure(figsize=(6,4))
+plt.plot(K, inertia, marker='o')
+plt.xlabel('Number of clusters (k)')
+plt.ylabel('Inertia')
+plt.title('Elbow Method for Optimal k')
+plt.show()
+
+kmeans = KMeans(n_clusters=4, random_state=42)
+combined_clean['Cluster'] = kmeans.fit_predict(X_scaled)
+
+print(combined_clean)
+
+plt.figure(figsize=(8,6))
+sns.scatterplot(
+    data=combined_clean,
+    x='GDP_per_capita_WB',
+    y='Urban_Population_Percent',
+    hue='Cluster',
+    palette='tab10',
+    s=80
+)
+plt.xscale('log')
+plt.title('Country Clusters by GDP per Capita and Urbanization Rate')
+plt.xlabel('GDP per Capita (log scale)')
+plt.ylabel('Urbanization Rate (%)')
+plt.legend(title='Cluster')
+plt.show()
+
+plt.figure(figsize=(8,6))
+sns.scatterplot(
+    data=combined_clean,
+    x='GDP_per_capita_WB',
+    y='Density',
+    hue='Cluster',
+    palette='tab10',
+    s=80
+)
+#plt.xscale('log')
+plt.title('Country Clusters by GDP per Capita and Urbanization Rate')
+plt.xlabel('GDP per Capita (log scale)')
+plt.ylabel('Density')
+plt.legend(title='Cluster')
+plt.show()
+
+cluster_summary = (
+    combined_clean.groupby('Cluster')[['GDP_per_capita_WB', 'Density', 'Urban_Population_Percent']]
+    .mean()
+    .sort_index()
+)
+
+print(cluster_summary)
+
+
+for cluster in sorted(combined_clean['Cluster'].unique()):
+    print(f"\nCluster {cluster}:")
+    countries = combined_clean.loc[combined_clean['Cluster'] == cluster, 'Country'].tolist()
+    print(", ".join(countries))
